@@ -24,12 +24,50 @@ document.head.appendChild(style);
 const checkedElements = new WeakSet();
 const SUSPECT_KEYWORDS = ['ad', 'sponsor', 'promo', 'banner', 'commercial', 'partner', 'outbrain', 'taboola'];
 
-let adQueue = [];            // Stores confirmed ads waiting for permission
-let removalApproved = false; // Has the user clicked "Remove All" yet?
-let dialogShown = false;     // Is the UI currently visible?
+let autoBlockEnabled = false; // Default to false so user sees the dialog
+let hasInteracted = false;
+let pendingAds = [];
+
+// Dialog State
+let adQueue = [];            
+let removalApproved = false; 
+let dialogShown = false;     
+
+// Load settings immediately
+chrome.storage.sync.get(['auto_block'], (result) => {
+  if (result.auto_block !== undefined) {
+    autoBlockEnabled = result.auto_block;
+  }
+});
+
+// Listen for changes
+chrome.storage.onChanged.addListener((changes, namespace) => {
+  if (changes.auto_block) {
+    autoBlockEnabled = changes.auto_block.newValue;
+  }
+});
+
+// Interaction Listeners
+function onUserInteraction() {
+  if (hasInteracted) return;
+  hasInteracted = true;
+  console.log("AdSentinel: User interaction detected. Processing pending ads...");
+  
+  pendingAds.forEach(el => hideElement(el));
+  pendingAds = [];
+
+  // Cleanup listeners
+  ['scroll', 'mousemove', 'click', 'keydown', 'touchstart'].forEach(event => {
+    window.removeEventListener(event, onUserInteraction);
+  });
+}
+
+['scroll', 'mousemove', 'click', 'keydown', 'touchstart'].forEach(event => {
+  window.addEventListener(event, onUserInteraction, { once: true, passive: true });
+});
 
 
-// --- 3. THE UI BUILDER ---
+// --- 3. THE UI BUILDER (For Manual Mode) ---
 function createDialog() {
   if (dialogShown) return;
   dialogShown = true;
@@ -46,7 +84,7 @@ function createDialog() {
     padding: 24px;
     border-radius: 12px;
     box-shadow: 0 10px 30px rgba(0,0,0,0.5);
-    z-index: 2147483647; /* Maximum possible Z-index */
+    z-index: 2147483647;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     width: 320px;
     border: 1px solid #333;
@@ -68,7 +106,7 @@ function createDialog() {
 
   document.getElementById('as-yes-btn').addEventListener('click', () => {
     removalApproved = true;
-    processQueue(); // Nuke everything currently in the list
+    processQueue(); 
     dialog.remove();
   });
 
@@ -78,9 +116,6 @@ function createDialog() {
   });
 }
 
-
-// --- 4. QUEUE PROCESSING ---
-
 function processQueue() {
   adQueue.forEach(element => {
     hideElement(element);
@@ -88,16 +123,27 @@ function processQueue() {
   adQueue = [];
 }
 
+
+// --- 4. QUEUE PROCESSING ---
+
 function handleAdVerdict(element, isAd) {
   if (!isAd) return;
 
-  if (removalApproved) {
-    // If permission granted, destroy immediately
-    hideElement(element);
+  if (autoBlockEnabled) {
+    // Auto-Block Mode: Wait for interaction, then nuke
+    if (hasInteracted) {
+      hideElement(element);
+    } else {
+      pendingAds.push(element);
+    }
   } else {
-    // Otherwise, wait in the lobby
-    adQueue.push(element);
-    createDialog();
+    // Manual Mode: Ask permission
+    if (removalApproved) {
+      hideElement(element);
+    } else {
+      adQueue.push(element);
+      createDialog();
+    }
   }
 }
 

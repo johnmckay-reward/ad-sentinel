@@ -3,8 +3,17 @@
   "name": "AdSentinel",
   "version": "1.0",
   "description": "An AI-powered ad blocker using OpenAI.",
-  "permissions": ["activeTab", "scripting", "storage"],
+  "permissions": ["activeTab", "scripting", "storage", "declarativeNetRequest"],
   "host_permissions": ["https://api.openai.com/*", "<all_urls>"],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "ruleset_1",
+        "enabled": true,
+        "path": "rules.json"
+      }
+    ]
+  },
   "action": {
     "default_popup": "popup.html",
     "default_icon": "icon.png"
